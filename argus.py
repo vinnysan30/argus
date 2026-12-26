@@ -4,6 +4,7 @@ import ipaddress
 import os
 import re
 import shlex
+import socket
 import subprocess
 import sys
 
@@ -126,6 +127,36 @@ def varrer_rede():
         print(f"{h['ip']:<16} {h['mac']:<18} {h['vendor']}")
 
 
+
+def raio_x_porta(ip, porta, timeout=1.5):
+    info = {"port": porta, "banner": "", "http_title": ""}
+    try:
+        with socket.create_connection((ip, int(porta)), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            if int(porta) in (80, 8080, 8000, 8888):
+                req = f"HEAD / HTTP/1.0\r\nHost: {ip}\r\n\r\n".encode()
+                sock.sendall(req)
+                data = sock.recv(1024).decode("latin-1", errors="ignore")
+                if data:
+                    server = re.search(r"(?im)^server:\s*(.+)$", data)
+                    if server:
+                        info["banner"] = server.group(1).strip()[:80]
+                with socket.create_connection((ip, int(porta)), timeout=timeout) as gs:
+                    gs.settimeout(timeout)
+                    gs.sendall(f"GET / HTTP/1.0\r\nHost: {ip}\r\n\r\n".encode())
+                    body = gs.recv(4096).decode("latin-1", errors="ignore")
+                    title = re.search(r"(?is)<title[^>]*>(.*?)</title>", body)
+                    if title:
+                        info["http_title"] = re.sub(r"\s+", " ", title.group(1)).strip()[:80]
+            else:
+                data = sock.recv(512).decode("latin-1", errors="ignore")
+                if data:
+                    linha = data.splitlines()[0].strip()[:80]
+                    info["banner"] = re.sub(r"[^\x20-\x7e]", "", linha)
+    except Exception:
+        pass
+    return info
+
 def inspecionar_ip(ip):
     if ip not in HOSTS:
         HOSTS[ip] = {
@@ -161,6 +192,14 @@ def inspecionar_ip(ip):
             os_hint = linha.split(":", 1)[1].strip()
 
     h["ports"] = sorted(set(ports))
+    raio_x = []
+    for item in ports[:10]:
+        m_num = re.match(r"^(\d+)", str(item))
+        if m_num:
+            rx = raio_x_porta(ip, m_num.group(1))
+            if rx["banner"] or rx["http_title"]:
+                raio_x.append(rx)
+    h["raio_x"] = raio_x
     h["os_hint"] = os_hint
     tipo = classificar_aparelho(h["vendor"], h["ports"], h["os_hint"])
     h["tipo"] = tipo
@@ -173,6 +212,15 @@ def inspecionar_ip(ip):
     print(f"MAC           : {h['mac']}")
     print(f"Hostname      : {h['hostname'] or 'N/D'}")
     print(f"Portas abertas: {', '.join(map(str, h['ports'])) if h['ports'] else 'Nenhuma nas top 1000'}")
+    if h.get("raio_x"):
+        print("Raio-X:")
+        for rx in h["raio_x"]:
+            partes = [f"porta {rx['port']}"]
+            if rx["banner"]:
+                partes.append(f"banner={rx['banner']}")
+            if rx["http_title"]:
+                partes.append(f"titulo={rx['http_title']}")
+            print("  - " + " | ".join(partes))
     print(f"Dica de SO    : {h['os_hint'] or 'N/D'}")
     print("=" * 60)
 
