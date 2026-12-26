@@ -130,21 +130,33 @@ def varrer_rede():
 
 def raio_x_porta(ip, porta, timeout=1.5):
     info = {"port": porta, "banner": "", "http_title": ""}
+    porta_int = int(porta)
+    http_ports = {80, 8080, 8000, 8888, 18080}
     try:
-        with socket.create_connection((ip, int(porta)), timeout=timeout) as sock:
+        with socket.create_connection((ip, porta_int), timeout=timeout) as sock:
             sock.settimeout(timeout)
-            if int(porta) in (80, 8080, 8000, 8888):
+            if porta_int in http_ports:
                 req = f"HEAD / HTTP/1.0\r\nHost: {ip}\r\n\r\n".encode()
                 sock.sendall(req)
-                data = sock.recv(1024).decode("latin-1", errors="ignore")
+                data = sock.recv(2048).decode("latin-1", errors="ignore")
                 if data:
                     server = re.search(r"(?im)^server:\s*(.+)$", data)
                     if server:
-                        info["banner"] = server.group(1).strip()[:80]
-                with socket.create_connection((ip, int(porta)), timeout=timeout) as gs:
+                        info["banner"] = re.sub(r"[^\x20-\x7e]", "", server.group(1).strip())[:80]
+                with socket.create_connection((ip, porta_int), timeout=timeout) as gs:
                     gs.settimeout(timeout)
                     gs.sendall(f"GET / HTTP/1.0\r\nHost: {ip}\r\n\r\n".encode())
-                    body = gs.recv(4096).decode("latin-1", errors="ignore")
+                    chunks = []
+                    total = 0
+                    while total < 16384:
+                        part = gs.recv(2048)
+                        if not part:
+                            break
+                        chunks.append(part)
+                        total += len(part)
+                        if b"</title>" in b"".join(chunks).lower():
+                            break
+                    body = b"".join(chunks).decode("latin-1", errors="ignore")
                     title = re.search(r"(?is)<title[^>]*>(.*?)</title>", body)
                     if title:
                         info["http_title"] = re.sub(r"\s+", " ", title.group(1)).strip()[:80]
@@ -156,7 +168,6 @@ def raio_x_porta(ip, porta, timeout=1.5):
     except Exception:
         pass
     return info
-
 def inspecionar_ip(ip):
     if ip not in HOSTS:
         HOSTS[ip] = {
