@@ -143,13 +143,16 @@ def raio_x_porta(ip, porta, timeout=1.5):
                     server = re.search(r"(?im)^server:\s*(.+)$", data)
                     if server:
                         info["banner"] = re.sub(r"[^\x20-\x7e]", "", server.group(1).strip())[:80]
+                    else:
+                        primeira = data.splitlines()[0].strip()[:80]
+                        info["banner"] = re.sub(r"[^\x20-\x7e]", "", primeira)
                 with socket.create_connection((ip, porta_int), timeout=timeout) as gs:
                     gs.settimeout(timeout)
                     gs.sendall(f"GET / HTTP/1.0\r\nHost: {ip}\r\n\r\n".encode())
                     chunks = []
                     total = 0
-                    while total < 16384:
-                        part = gs.recv(2048)
+                    while total < 32768:
+                        part = gs.recv(4096)
                         if not part:
                             break
                         chunks.append(part)
@@ -282,6 +285,8 @@ def ajuda():
 
 
 def main():
+    if os.geteuid() != 0:
+        os.execvp("sudo", ["sudo", "python3", os.path.abspath(__file__), *os.sys.argv[1:]])
     print(BANNER)
     ajuda()
     print()
