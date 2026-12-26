@@ -235,6 +235,8 @@ def inspecionar_ip(ip):
             if rx["http_title"]:
                 partes.append(f"titulo={rx['http_title']}")
             print("  - " + " | ".join(partes))
+    elif h.get("ports"):
+        print("Raio-X: Nenhum banner/titulo detectado")
     print(f"Dica de SO    : {h['os_hint'] or 'N/D'}")
     print("=" * 60)
 
